@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rekap Kantin | AAM TechStudio</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#162821;background:#f2f5ef;line-height:1.5}
+*{box-sizing:border-box}body{margin:0}header,footer{background:#18382d;color:#e5f3dd}header div,main,footer div{max-width:1050px;margin:auto;padding:24px}header div{font-weight:700;letter-spacing:.06em}
+h1{font-size:clamp(2.5rem,8vw,5rem);line-height:1;letter-spacing:-.06em;margin:0 0 16px}h2{font-size:1.25rem;margin-top:0}p{margin:0 0 20px}.intro{padding:36px 0 16px}.grid,.totals{display:grid;gap:16px}.grid{grid-template-columns:1fr 1.6fr}.totals{grid-template-columns:repeat(3,1fr);margin-bottom:20px}
+.card,article{background:white;border:1px solid #d8e1d7;border-radius:18px;padding:20px;min-width:0}article:last-child{background:#dff0b9}strong{display:block;font-size:clamp(1.1rem,3vw,1.8rem);overflow-wrap:anywhere}
+label{display:block;margin-bottom:12px;font-weight:600}input,select,button{font:inherit;border:1px solid #82968a;border-radius:8px;padding:8px 10px}input,select{display:block;width:100%;margin-top:4px;background:white;color:inherit}button{cursor:pointer;background:#1c503d;color:white;border-color:#1c503d}button.secondary{background:white;color:#214434}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #679635;outline-offset:2px}
+.toolbar{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:16px}.toolbar label{margin:0}.table{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{text-align:left;padding:8px;border-bottom:1px solid #d8e1d7}td:last-child,th:last-child{text-align:right;white-space:nowrap}.table button{font-size:.82rem;padding:4px 8px}#status{margin:12px 0 0;color:#365749;min-height:1.5em}footer{margin-top:24px}
+@media(max-width:690px){.grid{grid-template-columns:1fr}.totals{gap:8px}article{padding:10px;font-size:.85rem}}
+</style>
+</head>
+<body>
+<header><div>AAM TechStudio</div></header>
+<main>
+<section class="intro"><h1>Rekap Kantin</h1><p>Catat penjualan dan pengeluaran. Lihat selisih kas harian dan unduh rekap untuk spreadsheet.</p></section>
+<section class="totals" aria-label="Ringkasan tanggal terpilih">
+<article>Penjualan<strong id="sales">Rp0</strong></article>
+<article>Pengeluaran<strong id="costs">Rp0</strong></article>
+<article>Selisih kas<strong id="balance">Rp0</strong></article>
+</section>
+<div class="grid">
+<section class="card">
+<h2>Tambah transaksi</h2>
+<form id="entry">
+<label>Tanggal<input name="date" type="date" required></label>
+<label>Jenis<select name="type"><option value="sale">Penjualan</option><option value="cost">Pengeluaran</option></select></label>
+<label>Keterangan<input name="note" maxlength="80" required placeholder="Contoh: Penjualan cireng"></label>
+<label>Nominal (Rp)<input name="amount" type="number" min="1" max="1000000000" step="1" inputmode="numeric" required></label>
+<button>Simpan transaksi</button>
+</form>
+<p id="status" role="status"></p>
+</section>
+<section class="card">
+<h2>Transaksi harian</h2>
+<div class="toolbar">
+<label>Lihat tanggal<input id="filter" type="date" required></label>
+<button class="secondary" id="sample" type="button">Muat contoh</button>
+<button class="secondary" id="export" type="button">Unduh CSV</button>
+</div>
+<div class="table"><table><thead><tr><th scope="col">Keterangan</th><th scope="col">Jenis</th><th scope="col">Nominal</th><th scope="col">Aksi</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</div>
+</main>
+<footer><div>Demo portofolio AAM TechStudio · Data tersimpan di browser ini.</div></footer>
+<script>
+const entry = document.querySelector('#entry');
+const filter = document.querySelector('#filter');
+const status = document.querySelector('#status');
+const rows = document.querySelector('#rows');
+const key = 'aam-rekap-kantin-v1';
+const rupiah = new Intl.NumberFormat('id-ID', {style:'currency', currency:'IDR', maximumFractionDigits:0});
+const labels = {sale:'Penjualan', cost:'Pengeluaran'};
+const now = new Date();
+const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+let transactions = [];
+let editFallback = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(key) || '[]');
+  if (Array.isArray(saved)) transactions = saved;
+} catch {
+  editFallback = true;
+  status.textContent = 'Penyimpanan browser tidak dapat dibaca.';
+}
+entry.elements.date.value = today;
+filter.value = today;
+
+function save(message) {
+  try {
+    if (editFallback) throw new Error('Storage unavailable');
+    localStorage.setItem(key, JSON.stringify(transactions));
+    status.textContent = message;
+  } catch {
+    status.textContent = message + ' Perubahan hanya tersedia sampai halaman ditutup.';
+  }
+  render();
+}
+
+function selected() {
+  return transactions.filter(transaction => transaction.date === filter.value);
+}
+
+function render() {
+  const visible = selected();
+  const sales = visible.filter(item => item.type === 'sale').reduce((sum,item) => sum + item.amount, 0);
+  const costs = visible.filter(item => item.type === 'cost').reduce((sum,item) => sum + item.amount, 0);
+  document.querySelector('#sales').textContent = rupiah.format(sales);
+  document.querySelector('#costs').textContent = rupiah.format(costs);
+  document.querySelector('#balance').textContent = rupiah.format(sales - costs);
+  rows.replaceChildren();
+  document.querySelector('#export').disabled = visible.length === 0;
+  if (!visible.length) {
+    const cell = rows.insertRow().insertCell();
+    cell.colSpan = 4;
+    cell.textContent = 'Belum ada transaksi pada tanggal ini.';
+    return;
+  }
+  for (const item of visible) {
+    const row = rows.insertRow();
+    for (const value of [item.note, labels[item.type], rupiah.format(item.amount)]) {
+      row.insertCell().textContent = value;
+    }
+    const remove = document.createElement('button');
+    remove.className = 'secondary';
+    remove.textContent = 'Hapus';
+    remove.setAttribute('aria-label', 'Hapus ' + item.note);
+    remove.addEventListener('click', () => {
+      if (!confirm('Hapus transaksi ini?')) return;
+      transactions = transactions.filter(transaction => transaction !== item);
+      save('Transaksi dihapus.');
+      filter.focus();
+    });
+    row.insertCell().append(remove);
+  }
+}
+
+entry.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = new FormData(entry);
+  const date = values.get('date');
+  const note = values.get('note').trim();
+  const amount = Number(values.get('amount'));
+  if (!note || !Number.isSafeInteger(amount) || amount < 1 || amount > 1000000000) {
+    status.textContent = 'Isi keterangan dan nominal rupiah yang valid.';
+    return;
+  }
+  transactions.push({date, type:values.get('type'), note, amount});
+  filter.value = date;
+  entry.elements.note.value = '';
+  entry.elements.amount.value = '';
+  save('Transaksi disimpan.');
+  entry.elements.note.focus();
+});
+filter.addEventListener('change', render);
+document.querySelector('#sample').addEventListener('click', () => {
+  const date = filter.value || today;
+  filter.value = date;
+  if (selected().length) {
+    status.textContent = 'Pilih tanggal kosong untuk memuat contoh.';
+    return;
+  }
+  transactions.push(
+    {date, type:'sale', note:'Contoh · Cireng isi', amount:220000},
+    {date, type:'sale', note:'Contoh · Minuman', amount:85000},
+    {date, type:'cost', note:'Contoh · Belanja bahan', amount:170000}
+  );
+  save('Tiga transaksi contoh dimuat.');
+});
+document.querySelector('#export').addEventListener('click', () => {
+  const quote = value => '"' + String(value).replaceAll('"','""') + '"';
+  const lines = selected().map(({date,type,note,amount}) => {
+    const safeNote = /^[=+@-]/.test(note) ? "'" + note : note;
+    return [date,labels[type],safeNote,amount].map(quote).join(',');
+  });
+  const file = new Blob(['\ufeffTanggal,Jenis,Keterangan,Nominal\r\n', lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'rekap-kantin-' + filter.value + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status.textContent = 'CSV disiapkan untuk diunduh.';
+});
+render();
+</script>
+</body>
+</html>
